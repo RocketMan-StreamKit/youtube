@@ -6,6 +6,7 @@ import {
 import { pushLiveStarted } from './dashboard-feed';
 import { YoutubeLiveChatPoller } from './live-chat';
 import { notifyConnectionStatus, notifyQuotaExceeded } from './status-notify';
+import { STATUS_REASONS } from './status-reason';
 
 let starting = false;
 let trackingActive = false;
@@ -37,8 +38,8 @@ const handleQuotaExceeded = () => {
   quotaPaused = true;
   console.warn('[YouTube] API quota exceeded, stopping tracking');
   notifyQuotaExceeded();
-  status.Update({ current: 'error' });
-  stopYoutubeTracking({ notify: false });
+  status.Update({ current: 'error', message: STATUS_REASONS.quotaExceeded });
+  stopYoutubeTracking({ notify: false, keepStatus: true });
 };
 
 const stopLiveSession = () => {
@@ -48,7 +49,9 @@ const stopLiveSession = () => {
   currentVideoId = null;
   currentLiveChatId = null;
   void dashboard.offChatSend();
-  updateAuthorizedStatus();
+  if (trackingActive) {
+    updateAuthorizedStatus();
+  }
 };
 
 const startLiveSession = async (videoId: string, streamTitle: string) => {
@@ -100,7 +103,7 @@ const checkBroadcast = async () => {
   }
   const tokenOk = await YouTubeApi.ensureAccessToken(params.token_expires_at);
   if (!tokenOk) {
-    status.Update({ current: 'error' });
+    status.Update({ current: 'error', message: STATUS_REASONS.authExpired });
     notifyConnectionStatus('error');
     return;
   }
@@ -179,15 +182,24 @@ export const startYoutubeTracking = async (resolvedChannel: YoutubeChannel) => {
     );
   } catch (error) {
     console.error('YouTube tracking failed to start:', error);
-    status.Update({ current: 'error' });
+    status.Update({ current: 'error', message: STATUS_REASONS.startFailed });
     notifyConnectionStatus('error');
-    stopYoutubeTracking({ notify: false });
+    stopYoutubeTracking({ notify: false, keepStatus: true });
   } finally {
     starting = false;
   }
 };
 
-export const stopYoutubeTracking = (options?: { notify?: boolean }) => {
+/**
+ * Stops Youtube tracking and releases timers and connections.
+ * @param options.notify Set `false` to skip the "disconnected" notification.
+ * @param options.keepStatus Set `true` to keep the status already set by the caller (e.g. error with a reason).
+ * @example stopYoutubeTracking({ notify: false, keepStatus: true });
+ */
+export const stopYoutubeTracking = (options?: {
+  notify?: boolean;
+  keepStatus?: boolean;
+}) => {
   trackingActive = false;
   stopLiveSession();
   channel = null;
@@ -201,7 +213,9 @@ export const stopYoutubeTracking = (options?: { notify?: boolean }) => {
     refreshTimer = null;
   }
 
-  status.Update({ current: 'offline' });
+  if (!options?.keepStatus) {
+    status.Update({ current: 'offline', message: undefined });
+  }
   if (options?.notify !== false) {
     notifyConnectionStatus('offline');
   }

@@ -6,6 +6,7 @@ import {
   SCOPES,
 } from './constants';
 import { mergeYoutubeParams } from './params';
+import { STATUS_REASONS } from './status-reason';
 import { startYoutubeTracking, stopYoutubeTracking } from './tracking';
 
 type AddonParams = {
@@ -105,8 +106,13 @@ const publishConfig = (params: AddonParams) => {
   GenerateConfig(fields);
 };
 
+/** True after a failed authorization, so the follow-up config regeneration keeps the error reason. */
+let keepAuthErrorStatus = false;
+
 const clearYoutubeAuth = () => {
-  stopYoutubeTracking();
+  stopYoutubeTracking({ keepStatus: true });
+  status.Update({ current: 'error', message: STATUS_REASONS.authExpired });
+  keepAuthErrorStatus = true;
   return mergeYoutubeParams({
     access_token: '',
     refresh_token: '',
@@ -168,7 +174,14 @@ export const RegenerateConfig = () => {
         }
       });
     } else {
-      stopYoutubeTracking();
+      stopYoutubeTracking({ keepStatus: true });
+      if (!keepAuthErrorStatus) {
+        status.Update({
+          current: 'offline',
+          message: STATUS_REASONS.notAuthorized,
+        });
+      }
+      keepAuthErrorStatus = false;
     }
   });
 };
